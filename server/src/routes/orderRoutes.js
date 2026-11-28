@@ -1,0 +1,212 @@
+const crypto = require("crypto");
+const express = require("express");
+const { z } = require("zod");
+const MenuItem = require("../models/MenuItem");
+const { Order } = require("../models/Order");
+const {
+  buildOrderWhatsAppMessage,
+  buildClickToChatUrl,
+  sendCloudNotificationIfConfigured,
+} = require("../services/whatsappService");
+
+const router = express.Router();
+
+function getDeliveryZoneFees() {
+  return {
+    pickup: 0,
+    near: Number(process.env.DELIVERY_FEE_NEAR ?? 50),
+    standard: Number(process.env.DELIVERY_FEE_STANDARD ?? 100),
+    extended: Number(process.env.DELIVERY_FEE_EXTENDED ?? 150),
+  };
+}
+
+const createOrderSchema = z.object({
+  customer: z.object({
+    name: z.string().trim().min(2, "Customer name is required").max(80),
+    phone: z
+      .string()
+      .trim()
+      .min(7, "Valid phone number is required")
+      .max(25)
+      .regex(/^[0-9+\-\s()]+$/, "Phone number contains invalid characters"),
+  }),
+  orderType: z.enum(["delivery", "takeaway"]).default("delivery"),
+  branch: z.string().trim().max(160).optional().default("Near Taj Masjid, G Magnolia Park, Gujranwala"),
+  deliveryZone: z.enum(["pickup", "near", "standard", "extended"]).default("near"),
+  deliveryAddress: z
+    .object({
+      street: z.string().trim().max(300).optional().default(""),
+      landmark: z.string().trim().max(150).optional().default(""),
+      instructions: z.string().trim().max(400).optional().default(""),
+    })
+    .default({}),
+  items: z
+    .array(
+      z.object({
+        slug: z.string().trim().min(1),
+        variantKey: z.string().trim().min(1),
+        quantity: z.number().int().min(1).max(50),
+      })
+    )
+    .min(1, "At least one item is required"),
+});
+
+function generateOrderNumber() {
+  const now = new Date();
+  const y = now.getFullYear();
+  const m = String(now.getMonth() + 1).padStart(2, "0");
+  const d = String(now.getDate()).padStart(2, "0");
+  const rand = crypto.randomBytes(2).toString("hex").toUpperCase();
+  return `CS-${y}${m}${d}-${rand}`;
+}
+
+// GET /api/orders/delivery-zones - exposes configured authoritative zone rates
+router.get("/delivery-zones", (_req, res) => {
+  const fees = getDeliveryZoneFees();
+  res.json({
+    zones: [
+      { id: "near", label: "Nearby (G Magnolia Park / Railway Road Area)", fee: fees.near },
+      { id: "standard", label: "Gujranwala City", fee: fees.standard },
+      { id: "extended", label: "Outer Gujranwala", fee: fees.extended },
+    ],
+  });
+});
+
+// POST /api/orders - creates an order using authoritative DB prices
+router.post("/", async (req, res, next) => {
+  try {
+    const parsed = createOrderSchema.safeParse(req.body);
+    if (!parsed.success) {
+      return res.status(400).json({
+        error: "Invalid order details.",
+        details: parsed.error.flatten(),
+      });
+    }
+
+    const payload = parsed.data;
+
+    if (
+      payload.orderType === "delivery" &&
+      (!payload.deliveryAddress.street || payload.deliveryAddress.street.length < 5)
+    ) {
+      return res.status(400).json({
+        error: "Complete delivery address is required for home delivery.",
+      });
+    }
+
+    // Load authoritative menu items from MongoDB
+    const slugs = [...new Set(payload.items.map((i) => i.slug.toLowerCase()))];
+    const dbItems = await MenuItem.find({
+      slug: { $in: slugs },
+      isAvailable: true,
+    }).lean();
+
+    const itemMap = new Map(dbItems.map((item) => [item.slug, item]));
+    const resolvedItems = [];
+    let subtotal = 0;
+
+    for (const reqItem of payload.items) {
+      const dbItem = itemMap.get(reqItem.slug.toLowerCase());
+      if (!dbItem) {
+        return res.status(400).json({
+          error: `Item "${reqItem.slug}" is unavailable or does not exist.`,
+        });
+      }
+
+      const variant = dbItem.variants.find((v) => v.key === reqItem.variantKey);
+      if (!variant) {
+        return res.status(400).json({
+          error: `Selected size/variant "${reqItem.variantKey}" is invalid for "${dbItem.name}".`,
+        });
+      }
+
+      const lineTotal = variant.price * reqItem.quantity;
+      subtotal += lineTotal;
+
+      resolvedItems.push({
+        menuItemId: dbItem._id,
+        slug: dbItem.slug,
+        name: dbItem.name,
+        variantKey: variant.key,
+        variantLabel: variant.label,
+        unitPrice: variant.price,
+        quantity: reqItem.quantity,
+        lineTotal,
+      });
+    }
+
+    const zoneFees = getDeliveryZoneFees();
+    const effectiveZone =
+      payload.orderType === "takeaway"
+        ? "pickup"
+        : payload.deliveryZone === "pickup"
+        ? "near"
+        : payload.deliveryZone;
+
+    const deliveryCharge = zoneFees[effectiveZone] ?? zoneFees.near;
+    const totalAmount = subtotal + deliveryCharge;
+
+    const order = await Order.create({
+      orderNumber: generateOrderNumber(),
+      customer: payload.customer,
+      orderType: payload.orderType,
+      branch: payload.branch,
+      deliveryZone: effectiveZone,
+      deliveryAddress: {
+        street: payload.orderType === "takeaway" ? "" : payload.deliveryAddress.street,
+        landmark: payload.deliveryAddress.landmark || "",
+        instructions: payload.deliveryAddress.instructions || "",
+      },
+      items: resolvedItems,
+      subtotal,
+      deliveryCharge,
+      totalAmount,
+      status: "Pending",
+      whatsappStatus: "click_to_chat_generated",
+    });
+
+    const whatsappMessage = buildOrderWhatsAppMessage(order);
+    const whatsappUrl = buildClickToChatUrl(whatsappMessage);
+
+    // Reserved hook for future WhatsApp Business Cloud API
+    await sendCloudNotificationIfConfigured(order);
+
+    return res.status(201).json({
+      order: {
+        id: order._id,
+        orderNumber: order.orderNumber,
+        status: order.status,
+        orderType: order.orderType,
+        subtotal: order.subtotal,
+        deliveryCharge: order.deliveryCharge,
+        totalAmount: order.totalAmount,
+        items: order.items,
+        createdAt: order.createdAt,
+      },
+      whatsappMessage,
+      whatsappUrl,
+    });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+// GET /api/orders/:orderNumber - public order status lookup
+router.get("/:orderNumber", async (req, res, next) => {
+  try {
+    const order = await Order.findOne({
+      orderNumber: req.params.orderNumber.toUpperCase(),
+    })
+      .select("orderNumber status orderType subtotal deliveryCharge totalAmount items createdAt")
+      .lean();
+
+    if (!order) {
+      return res.status(404).json({ error: "Order not found." });
+    }
+    return res.json({ order });
+  } catch (err) {
+    return next(err);
+  }
+});
+
+module.exports = router;
