@@ -1,5 +1,7 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
+  // Keep dev output separate so `next build` cannot replace live dev assets.
+  distDir: process.env.NODE_ENV === "development" ? ".next-dev" : ".next",
   async rewrites() {
     const backendUrl =
       process.env.API_INTERNAL_URL || "http://localhost:5000";

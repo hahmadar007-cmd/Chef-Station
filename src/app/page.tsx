@@ -12,7 +12,6 @@
  * - Header: Fixed navigation bar with logo and menu
  * - Hero: Main banner section with call-to-action
  * - MenuBar: Featured menu items showcase
- * - Reservation: Table booking form section
  * - About: Information about the restaurant
  * - Footer: Contact info, links, and social media
  */
@@ -20,17 +19,17 @@ import About from "@/components/About";
 import Header from "@/components/Header";
 import Hero from "@/components/Hero";
 import MenuBar from "@/components/MenuBar";
-import Reservation from "@/components/Reservation";
+import OrderConfirmation from "@/components/OrderConfirmation";
 
 import Footer from "@/components/Footer";
 
 export default function Home() {
   return (
     <main className="w-full max-w-[1440px] bg-white mx-auto overflow-hidden">
+      <OrderConfirmation />
       <Header />
       <Hero />
       <MenuBar />
-      <Reservation />
       <About />
       <Footer />
     </main>

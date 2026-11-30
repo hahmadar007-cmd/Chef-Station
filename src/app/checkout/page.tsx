@@ -1,0 +1,417 @@
+"use client";
+
+import { useState } from "react";
+import Image from "next/image";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { IoIosArrowRoundBack } from "react-icons/io";
+import { FaMinus, FaPlus, FaTrashAlt } from "react-icons/fa";
+import { useCart } from "@/context/CartContext";
+import { DELIVERY_ZONES, RESTAURANT_INFO } from "@/data/menuData";
+import {
+  LAST_ORDER_KEY,
+  buildOrderMessage,
+  buildWhatsAppUrl,
+  formatRs,
+  generateOrderNumber,
+  type OrderLine,
+  type PlacedOrder,
+} from "@/lib/order";
+
+type OrderType = "delivery" | "takeaway";
+
+const CheckoutPage = () => {
+  const router = useRouter();
+  const { items, subtotal, updateQuantity, removeItem, clearCart } = useCart();
+
+  const [name, setName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [orderType, setOrderType] = useState<OrderType>("delivery");
+  const [zone, setZone] = useState<(typeof DELIVERY_ZONES)[number]["id"]>(
+    "near"
+  );
+  const [street, setStreet] = useState("");
+  const [landmark, setLandmark] = useState("");
+  const [instructions, setInstructions] = useState("");
+
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [submitting, setSubmitting] = useState(false);
+
+  const selectedZone =
+    DELIVERY_ZONES.find((z) => z.id === zone) ?? DELIVERY_ZONES[0];
+  const deliveryCharge = orderType === "takeaway" ? 0 : selectedZone.fee;
+  const total = subtotal + deliveryCharge;
+
+  const validate = () => {
+    const next: Record<string, string> = {};
+    if (name.trim().length < 2) next.name = "Please enter your full name.";
+    if (phone.trim().length < 7)
+      next.phone = "Please enter a valid phone number.";
+    if (orderType === "delivery" && street.trim().length < 5)
+      next.street = "Please enter your complete delivery address.";
+    setErrors(next);
+    return Object.keys(next).length === 0;
+  };
+
+  const handleConfirm = () => {
+    if (items.length === 0 || submitting) return;
+    if (!validate()) {
+      document
+        .getElementById("checkout-form")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+      return;
+    }
+
+    setSubmitting(true);
+
+    const lines: OrderLine[] = items.map((item) => ({
+      slug: item.slug,
+      name: item.name,
+      variantKey: item.variantKey,
+      variantLabel: item.variantLabel,
+      unitPrice: item.unitPrice,
+      quantity: item.quantity,
+      lineTotal: item.unitPrice * item.quantity,
+    }));
+
+    const order: PlacedOrder = {
+      orderNumber: generateOrderNumber(),
+      customer: { name: name.trim(), phone: phone.trim() },
+      orderType,
+      deliveryZone: orderType === "takeaway" ? "pickup" : selectedZone.id,
+      zoneLabel:
+        orderType === "takeaway" ? "Takeaway / Pickup" : selectedZone.label,
+      deliveryAddress: {
+        street: orderType === "takeaway" ? "" : street.trim(),
+        landmark: landmark.trim(),
+        instructions: instructions.trim(),
+      },
+      items: lines,
+      subtotal,
+      deliveryCharge,
+      totalAmount: total,
+      createdAt: new Date().toISOString(),
+    };
+
+    try {
+      window.sessionStorage.setItem(LAST_ORDER_KEY, JSON.stringify(order));
+    } catch {
+      // Session storage may be unavailable; the confirmation still works.
+    }
+
+    clearCart();
+    router.push("/?order=confirmed");
+  };
+
+  return (
+    <main className="min-h-screen bg-body">
+      {/* Simple header */}
+      <header className="bg-black">
+        <div className="container mx-auto flex items-center justify-between py-4">
+          <Link href="/">
+            <Image src="/logo.svg" width={150} height={30} alt="Chef's Station" />
+          </Link>
+          <Link
+            href="/#deals"
+            className="flex items-center gap-1 text-sm font-semibold text-white hover:text-orange"
+          >
+            <IoIosArrowRoundBack className="text-2xl" />
+            Back to menu
+          </Link>
+        </div>
+      </header>
+
+      <div className="container mx-auto py-10">
+        <h1 className="text-black mb-2">Checkout</h1>
+        <p className="text-sm text-black/60 mb-8">
+          Review your order, add your details, and confirm. We&apos;ll prepare
+          your order message for {RESTAURANT_INFO.name}.
+        </p>
+
+        {items.length === 0 ? (
+          <div className="bg-white shadow-xl border border-black/5 p-10 text-center max-w-xl">
+            <p className="font-semibold text-black mb-2">
+              Your cart is empty
+            </p>
+            <p className="text-sm text-black/60 mb-6">
+              Add some deals, pizza or burgers to place an order.
+            </p>
+            <Link href="/#deals">
+              <span className="inline-block bg-orange hover:bg-orange-hover text-white font-semibold px-6 py-3 rounded">
+                Browse Menu
+              </span>
+            </Link>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-8 items-start">
+            {/* Form */}
+            <div
+              id="checkout-form"
+              className="bg-white shadow-xl border border-black/5 p-6 md:p-8 scroll-mt-6"
+            >
+              <h2 className="text-black text-xl mb-6">
+                Delivery &amp; Contact Details
+              </h2>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-5 mb-5">
+                <div>
+                  <label
+                    htmlFor="name"
+                    className="block text-xs font-semibold uppercase tracking-wider text-black/60 mb-2"
+                  >
+                    Full Name *
+                  </label>
+                  <input
+                    id="name"
+                    value={name}
+                    onChange={(e) => setName(e.target.value)}
+                    placeholder="e.g. Ahmed Khan"
+                    className="w-full border border-black/15 rounded px-4 py-3 text-sm bg-white text-black focus:outline-none focus:border-orange"
+                  />
+                  {errors.name && (
+                    <p className="text-xs text-orange mt-1">{errors.name}</p>
+                  )}
+                </div>
+                <div>
+                  <label
+                    htmlFor="phone"
+                    className="block text-xs font-semibold uppercase tracking-wider text-black/60 mb-2"
+                  >
+                    Phone Number *
+                  </label>
+                  <input
+                    id="phone"
+                    value={phone}
+                    onChange={(e) => setPhone(e.target.value)}
+                    placeholder="e.g. 0300 1234567"
+                    className="w-full border border-black/15 rounded px-4 py-3 text-sm bg-white text-black focus:outline-none focus:border-orange"
+                  />
+                  {errors.phone && (
+                    <p className="text-xs text-orange mt-1">{errors.phone}</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Order type */}
+              <div className="mb-5">
+                <span className="block text-xs font-semibold uppercase tracking-wider text-black/60 mb-2">
+                  Order Type
+                </span>
+                <div className="inline-flex bg-body/60 p-1 rounded">
+                  {(["delivery", "takeaway"] as OrderType[]).map((type) => (
+                    <button
+                      key={type}
+                      type="button"
+                      onClick={() => setOrderType(type)}
+                      className={`px-5 py-2.5 rounded text-sm font-semibold transition-colors ${
+                        orderType === type
+                          ? "bg-orange text-white"
+                          : "text-black/70 hover:text-black"
+                      }`}
+                    >
+                      {type === "delivery" ? "Home Delivery" : "Takeaway / Pickup"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {orderType === "delivery" && (
+                <div className="space-y-5">
+                  <div>
+                    <label
+                      htmlFor="zone"
+                      className="block text-xs font-semibold uppercase tracking-wider text-black/60 mb-2"
+                    >
+                      Delivery Area
+                    </label>
+                    <select
+                      id="zone"
+                      value={zone}
+                      onChange={(e) =>
+                        setZone(
+                          e.target.value as (typeof DELIVERY_ZONES)[number]["id"]
+                        )
+                      }
+                      className="w-full border border-black/15 rounded px-4 py-3 text-sm bg-white text-black focus:outline-none focus:border-orange"
+                    >
+                      {DELIVERY_ZONES.map((z) => (
+                        <option key={z.id} value={z.id}>
+                          {z.label} — {formatRs(z.fee)}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="street"
+                      className="block text-xs font-semibold uppercase tracking-wider text-black/60 mb-2"
+                    >
+                      Complete Address *
+                    </label>
+                    <input
+                      id="street"
+                      value={street}
+                      onChange={(e) => setStreet(e.target.value)}
+                      placeholder="House / Street / Area"
+                      className="w-full border border-black/15 rounded px-4 py-3 text-sm bg-white text-black focus:outline-none focus:border-orange"
+                    />
+                    {errors.street && (
+                      <p className="text-xs text-orange mt-1">{errors.street}</p>
+                    )}
+                  </div>
+                  <div>
+                    <label
+                      htmlFor="landmark"
+                      className="block text-xs font-semibold uppercase tracking-wider text-black/60 mb-2"
+                    >
+                      Nearby Landmark (optional)
+                    </label>
+                    <input
+                      id="landmark"
+                      value={landmark}
+                      onChange={(e) => setLandmark(e.target.value)}
+                      placeholder="e.g. Near Taj Masjid"
+                      className="w-full border border-black/15 rounded px-4 py-3 text-sm bg-white text-black focus:outline-none focus:border-orange"
+                    />
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-5">
+                <label
+                  htmlFor="instructions"
+                  className="block text-xs font-semibold uppercase tracking-wider text-black/60 mb-2"
+                >
+                  Additional Instructions (optional)
+                </label>
+                <textarea
+                  id="instructions"
+                  value={instructions}
+                  onChange={(e) => setInstructions(e.target.value)}
+                  rows={3}
+                  placeholder="e.g. Extra spicy, no onions"
+                  className="w-full border border-black/15 rounded px-4 py-3 text-sm bg-white text-black focus:outline-none focus:border-orange resize-none"
+                />
+              </div>
+            </div>
+
+            {/* Summary */}
+            <div className="bg-white shadow-xl border border-black/5 p-6 lg:sticky lg:top-6">
+              <h2 className="text-black text-xl mb-5">Order Summary</h2>
+
+              <div className="space-y-4 mb-5 max-h-[320px] overflow-y-auto pr-1">
+                {items.map((item) => (
+                  <div
+                    key={`${item.slug}-${item.variantKey}`}
+                    className="flex gap-3"
+                  >
+                    <div className="w-14 h-14 shrink-0 overflow-hidden rounded bg-black/5">
+                      <Image
+                        src={item.image}
+                        width={56}
+                        height={56}
+                        alt={item.name}
+                        className="w-full h-full object-cover"
+                      />
+                    </div>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-start justify-between gap-2">
+                        <h4 className="font-poppins font-semibold text-sm text-black leading-5">
+                          {item.name}
+                        </h4>
+                        <button
+                          type="button"
+                          onClick={() => removeItem(item.slug, item.variantKey)}
+                          aria-label={`Remove ${item.name}`}
+                          className="text-black/40 hover:text-orange p-0.5"
+                        >
+                          <FaTrashAlt className="text-xs" />
+                        </button>
+                      </div>
+                      <div className="text-[11px] text-black/50">
+                        {item.variantLabel}
+                      </div>
+                      <div className="flex items-center justify-between mt-2">
+                        <div className="inline-flex items-center border border-black/15 rounded">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuantity(
+                                item.slug,
+                                item.variantKey,
+                                item.quantity - 1
+                              )
+                            }
+                            aria-label="Decrease quantity"
+                            className="w-6 h-6 flex items-center justify-center hover:bg-black hover:text-white transition-colors"
+                          >
+                            <FaMinus className="text-[9px]" />
+                          </button>
+                          <span className="px-2.5 text-sm font-semibold">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              updateQuantity(
+                                item.slug,
+                                item.variantKey,
+                                item.quantity + 1
+                              )
+                            }
+                            aria-label="Increase quantity"
+                            className="w-6 h-6 flex items-center justify-center hover:bg-black hover:text-white transition-colors"
+                          >
+                            <FaPlus className="text-[9px]" />
+                          </button>
+                        </div>
+                        <span className="font-poppins font-bold text-orange text-sm">
+                          {formatRs(item.unitPrice * item.quantity)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div className="border-t border-black/10 pt-4 space-y-2 text-sm">
+                <div className="flex justify-between text-black/70">
+                  <span>Subtotal</span>
+                  <span className="font-semibold text-black">
+                    {formatRs(subtotal)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-black/70">
+                  <span>Delivery Charges</span>
+                  <span className="font-semibold text-black">
+                    {orderType === "takeaway"
+                      ? "Rs. 0 (Pickup)"
+                      : formatRs(deliveryCharge)}
+                  </span>
+                </div>
+                <div className="flex justify-between text-base font-bold text-black pt-3 border-t border-black/10">
+                  <span>Total</span>
+                  <span className="text-orange">{formatRs(total)}</span>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleConfirm}
+                disabled={submitting}
+                className="w-full mt-6 bg-orange hover:bg-orange-hover disabled:opacity-60 text-white font-bold py-3.5 rounded transition-colors"
+              >
+                {submitting ? "Placing Order…" : "Confirm Order"}
+              </button>
+              <p className="text-[11px] text-black/50 text-center mt-3">
+                You&apos;ll get an order summary you can send to us on WhatsApp.
+              </p>
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+};
+
+export default CheckoutPage;

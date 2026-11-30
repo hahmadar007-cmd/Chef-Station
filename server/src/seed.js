@@ -1,5 +1,5 @@
 require("dotenv").config();
-const { connectDatabase } = require("../config/db");
+const { connectDatabase } = require("./config/db");
 const Category = require("./models/Category");
 const MenuItem = require("./models/MenuItem");
 const { SEED_CATEGORIES, SEED_MENU_ITEMS } = require("./data/seedMenu");

@@ -36,6 +36,7 @@ export const RESTAURANT_INFO = {
   tagline: "Tasty Food, Happy Mood!",
   pizzaTagline: "Live Pizza — First Time in Town!",
   phone: "+92 324 6486020",
+  whatsapp: "https://wa.me/923246486020",
   branches: [
     {
       label: "Main Branch",
@@ -73,7 +74,15 @@ export const DELIVERY_ZONES = [
   },
 ];
 
-export const FEATURED_FAVORITES = [
+export interface FeaturedFavorite {
+  id: string;
+  img: string;
+  title: string;
+  price: string;
+  category: MenuCategoryId;
+}
+
+export const FEATURED_FAVORITES: FeaturedFavorite[] = [
   {
     id: "fav-deal-1",
     img: "/menu/deal-burger-combo.jpg",
@@ -795,3 +804,160 @@ export const FALLBACK_MENU_ITEMS: ApiMenuItem[] = [
     variants: [{ key: "standard", label: "Standard", price: item.price }],
   })),
 ];
+
+/* ------------------------------------------------------------------ */
+/* Storefront view helpers (single source of truth: FALLBACK data)     */
+/* ------------------------------------------------------------------ */
+
+export type MenuCategoryId =
+  | "deals"
+  | "pizza"
+  | "burgers"
+  | "fries"
+  | "wraps"
+  | "sandwiches"
+  | "sides";
+
+export interface MenuCategory {
+  id: MenuCategoryId;
+  label: string;
+}
+
+export type DealGroup = "weekly" | "special" | "pizza-combo" | "quick";
+
+export interface DealItem {
+  id: string;
+  title: string;
+  subtitle?: string;
+  badge?: string;
+  items: string[];
+  price: string;
+  image: string;
+  group: DealGroup;
+  variants: ItemVariant[];
+}
+
+export interface PizzaPricing {
+  small?: number;
+  medium?: number;
+  large?: number;
+  xl?: number;
+}
+
+export interface PizzaMenuItem {
+  id: string;
+  name: string;
+  image: string;
+  tag?: string;
+  original: PizzaPricing;
+  babaStyle?: PizzaPricing;
+  variants: ItemVariant[];
+}
+
+export interface CheeseStickItem {
+  id: string;
+  name: string;
+  image: string;
+  sizes: { label: string; price: string }[];
+  variants: ItemVariant[];
+}
+
+export interface ALACarteItem {
+  id: string;
+  name: string;
+  category: MenuCategoryId;
+  image: string;
+  price: string;
+  badge?: string;
+  description?: string;
+  variants: ItemVariant[];
+}
+
+function formatVariantPrice(variants: ItemVariant[]): string {
+  if (variants.length === 0) return "";
+  const prices = variants.map((v) => v.price);
+  const min = Math.min(...prices);
+  const max = Math.max(...prices);
+  return min === max ? `Rs. ${min}` : `Rs. ${min} – Rs. ${max}`;
+}
+
+function pricingFromVariants(
+  variants: ItemVariant[],
+  prefix: string
+): PizzaPricing {
+  const pricing: PizzaPricing = {};
+  variants.forEach((v) => {
+    if (v.key === `${prefix}-small`) pricing.small = v.price;
+    if (v.key === `${prefix}-medium`) pricing.medium = v.price;
+    if (v.key === `${prefix}-large`) pricing.large = v.price;
+    if (v.key === `${prefix}-xl`) pricing.xl = v.price;
+  });
+  return pricing;
+}
+
+export const MENU_CATEGORIES: MenuCategory[] = FALLBACK_CATEGORIES.map((c) => ({
+  id: c.slug as MenuCategoryId,
+  label: c.name,
+}));
+
+export const DEALS_DATA: DealItem[] = FALLBACK_MENU_ITEMS.filter(
+  (i) => i.sectionType === "deal"
+).map((i) => ({
+  id: i.slug,
+  title: i.name,
+  subtitle: i.subtitle,
+  badge: i.badge,
+  items: i.includedItems ?? [],
+  price: formatVariantPrice(i.variants),
+  image: i.image,
+  group: (i.dealGroup || "special") as DealGroup,
+  variants: i.variants,
+}));
+
+export const PIZZA_MENU: PizzaMenuItem[] = FALLBACK_MENU_ITEMS.filter(
+  (i) => i.sectionType === "pizza"
+).map((i) => {
+  const babaStyle = pricingFromVariants(i.variants, "baba");
+  return {
+    id: i.slug,
+    name: i.name,
+    image: i.image,
+    tag: i.badge || undefined,
+    original: pricingFromVariants(i.variants, "orig"),
+    babaStyle: Object.keys(babaStyle).length > 0 ? babaStyle : undefined,
+    variants: i.variants,
+  };
+});
+
+export const CHEESE_STICKS: CheeseStickItem[] = FALLBACK_MENU_ITEMS.filter(
+  (i) => i.slug === "creamy-sticks" || i.slug === "muglai-sticks"
+).map((i) => ({
+  id: i.slug,
+  name: i.name,
+  image: i.image,
+  sizes: i.variants.map((v) => ({ label: v.label, price: `Rs. ${v.price}` })),
+  variants: i.variants,
+}));
+
+const A_LA_CARTE_CATEGORIES: MenuCategoryId[] = [
+  "burgers",
+  "fries",
+  "wraps",
+  "sandwiches",
+  "sides",
+];
+
+export const A_LA_CARTE_ITEMS: ALACarteItem[] = FALLBACK_MENU_ITEMS.filter(
+  (i) =>
+    i.sectionType === "item" &&
+    A_LA_CARTE_CATEGORIES.includes(i.categorySlug as MenuCategoryId)
+).map((i) => ({
+  id: i.slug,
+  name: i.name,
+  category: i.categorySlug as MenuCategoryId,
+  image: i.image,
+  price: formatVariantPrice(i.variants),
+  badge: i.badge || undefined,
+  description: i.description,
+  variants: i.variants,
+}));
