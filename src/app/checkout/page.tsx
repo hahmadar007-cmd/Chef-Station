@@ -8,17 +8,29 @@ import { IoIosArrowRoundBack } from "react-icons/io";
 import { FaMinus, FaPlus, FaTrashAlt } from "react-icons/fa";
 import { useCart } from "@/context/CartContext";
 import { DELIVERY_ZONES, RESTAURANT_INFO } from "@/data/menuData";
-import {
-  LAST_ORDER_KEY,
-  buildOrderMessage,
-  buildWhatsAppUrl,
-  formatRs,
-  generateOrderNumber,
-  type OrderLine,
-  type PlacedOrder,
-} from "@/lib/order";
+import { apiFetch } from "@/lib/api";
+import { LAST_ORDER_KEY, formatRs, type PlacedOrder } from "@/lib/order";
 
 type OrderType = "delivery" | "takeaway";
+
+/** Shape returned by POST /api/orders (server is the source of truth). */
+interface CreateOrderResponse {
+  order: {
+    orderNumber: string;
+    orderType: OrderType;
+    subtotal: number;
+    deliveryCharge: number;
+    totalAmount: number;
+    items: Array<{
+      name: string;
+      variantLabel: string;
+      quantity: number;
+      unitPrice: number;
+      lineTotal: number;
+    }>;
+  };
+  whatsappUrl: string;
+}
 
 const CheckoutPage = () => {
   const router = useRouter();
@@ -36,6 +48,7 @@ const CheckoutPage = () => {
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
 
   const selectedZone =
     DELIVERY_ZONES.find((z) => z.id === zone) ?? DELIVERY_ZONES[0];
@@ -53,8 +66,10 @@ const CheckoutPage = () => {
     return Object.keys(next).length === 0;
   };
 
-  const handleConfirm = () => {
+  const handleConfirm = async () => {
     if (items.length === 0 || submitting) return;
+    setSubmitError(null);
+
     if (!validate()) {
       document
         .getElementById("checkout-form")
@@ -64,43 +79,70 @@ const CheckoutPage = () => {
 
     setSubmitting(true);
 
-    const lines: OrderLine[] = items.map((item) => ({
-      slug: item.slug,
-      name: item.name,
-      variantKey: item.variantKey,
-      variantLabel: item.variantLabel,
-      unitPrice: item.unitPrice,
-      quantity: item.quantity,
-      lineTotal: item.unitPrice * item.quantity,
-    }));
-
-    const order: PlacedOrder = {
-      orderNumber: generateOrderNumber(),
-      customer: { name: name.trim(), phone: phone.trim() },
-      orderType,
-      deliveryZone: orderType === "takeaway" ? "pickup" : selectedZone.id,
-      zoneLabel:
-        orderType === "takeaway" ? "Takeaway / Pickup" : selectedZone.label,
-      deliveryAddress: {
-        street: orderType === "takeaway" ? "" : street.trim(),
-        landmark: landmark.trim(),
-        instructions: instructions.trim(),
-      },
-      items: lines,
-      subtotal,
-      deliveryCharge,
-      totalAmount: total,
-      createdAt: new Date().toISOString(),
-    };
-
     try {
-      window.sessionStorage.setItem(LAST_ORDER_KEY, JSON.stringify(order));
-    } catch {
-      // Session storage may be unavailable; the confirmation still works.
-    }
+      // The backend validates the payload and calculates all prices from its
+      // own MongoDB menu data — the browser only sends slugs/variants/quantities.
+      const response = await apiFetch<CreateOrderResponse>("/api/orders", {
+        method: "POST",
+        body: JSON.stringify({
+          customer: { name: name.trim(), phone: phone.trim() },
+          orderType,
+          deliveryZone: orderType === "takeaway" ? "pickup" : selectedZone.id,
+          deliveryAddress: {
+            street: orderType === "takeaway" ? "" : street.trim(),
+            landmark: landmark.trim(),
+            instructions: instructions.trim(),
+          },
+          items: items.map((item) => ({
+            slug: item.slug,
+            variantKey: item.variantKey,
+            quantity: item.quantity,
+          })),
+        }),
+      });
 
-    clearCart();
-    router.push("/?order=confirmed");
+      // Persist the server-confirmed order (server order number + totals + URL).
+      const placedOrder: PlacedOrder = {
+        orderNumber: response.order.orderNumber,
+        customer: { name: name.trim(), phone: phone.trim() },
+        orderType: response.order.orderType,
+        items: response.order.items.map((item) => ({
+          name: item.name,
+          variantLabel: item.variantLabel,
+          quantity: item.quantity,
+          unitPrice: item.unitPrice,
+          lineTotal: item.lineTotal,
+        })),
+        subtotal: response.order.subtotal,
+        deliveryCharge: response.order.deliveryCharge,
+        totalAmount: response.order.totalAmount,
+        whatsappUrl: response.whatsappUrl,
+      };
+
+      try {
+        window.sessionStorage.setItem(
+          LAST_ORDER_KEY,
+          JSON.stringify(placedOrder)
+        );
+      } catch {
+        // Session storage may be unavailable; the confirmation still works.
+      }
+
+      // Only now — after the order is safely saved — clear the cart.
+      clearCart();
+      router.push("/?order=confirmed");
+    } catch (error) {
+      // The order was NOT saved. Keep the cart, do not open WhatsApp, and let
+      // the customer retry. Server validation messages (e.g. an unavailable
+      // item) are shown as-is; opaque 5xx/network failures get a clear message.
+      const message = error instanceof Error ? error.message : "";
+      setSubmitError(
+        message && !/^Request failed \(\d+\)$/.test(message)
+          ? message
+          : "We couldn't reach our order system. Please check your connection and try again."
+      );
+      setSubmitting(false);
+    }
   };
 
   return (
@@ -395,6 +437,15 @@ const CheckoutPage = () => {
                 </div>
               </div>
 
+              {submitError && (
+                <div
+                  role="alert"
+                  className="mt-6 bg-orange/10 border border-orange/40 text-orange text-xs font-medium rounded px-3 py-2.5 leading-5"
+                >
+                  {submitError} Your cart has been kept — please try again.
+                </div>
+              )}
+
               <button
                 type="button"
                 onClick={handleConfirm}
@@ -404,7 +455,8 @@ const CheckoutPage = () => {
                 {submitting ? "Placing Order…" : "Confirm Order"}
               </button>
               <p className="text-[11px] text-black/50 text-center mt-3">
-                You&apos;ll get an order summary you can send to us on WhatsApp.
+                We&apos;ll save your order, then you send it to us on WhatsApp to
+                confirm.
               </p>
             </div>
           </div>

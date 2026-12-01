@@ -146,7 +146,10 @@ router.post("/", async (req, res, next) => {
     const deliveryCharge = zoneFees[effectiveZone] ?? zoneFees.near;
     const totalAmount = subtotal + deliveryCharge;
 
-    const order = await Order.create({
+    // Build the WhatsApp message/URL *before* persisting the order. If WhatsApp
+    // is misconfigured this fails now, so no order is saved and the customer can
+    // safely retry without creating duplicate orders.
+    const orderDraft = {
       orderNumber: generateOrderNumber(),
       customer: payload.customer,
       orderType: payload.orderType,
@@ -163,10 +166,12 @@ router.post("/", async (req, res, next) => {
       totalAmount,
       status: "Pending",
       whatsappStatus: "click_to_chat_generated",
-    });
+    };
 
-    const whatsappMessage = buildOrderWhatsAppMessage(order);
+    const whatsappMessage = buildOrderWhatsAppMessage(orderDraft);
     const whatsappUrl = buildClickToChatUrl(whatsappMessage);
+
+    const order = await Order.create(orderDraft);
 
     // Reserved hook for future WhatsApp Business Cloud API
     await sendCloudNotificationIfConfigured(order);

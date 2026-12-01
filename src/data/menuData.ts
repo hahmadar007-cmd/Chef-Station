@@ -30,13 +30,19 @@ export interface ApiMenuItem {
   isAvailable?: boolean;
 }
 
+// Single frontend source for the business WhatsApp number. Override it with the
+// NEXT_PUBLIC_WHATSAPP_NUMBER env var; the checkout/order flow itself always uses
+// the WhatsApp URL returned by the backend, never this constant.
+const WHATSAPP_NUMBER =
+  process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || "923246486020";
+
 export const RESTAURANT_INFO = {
   name: "Chef's Station",
   subtitle: "Food Court & Cafe",
   tagline: "Tasty Food, Happy Mood!",
   pizzaTagline: "Live Pizza — First Time in Town!",
   phone: "+92 324 6486020",
-  whatsapp: "https://wa.me/923246486020",
+  whatsapp: `https://wa.me/${WHATSAPP_NUMBER}`,
   branches: [
     {
       label: "Main Branch",

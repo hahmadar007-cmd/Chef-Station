@@ -3,13 +3,7 @@
 import { useEffect, useState } from "react";
 import { FaCheckCircle, FaWhatsapp } from "react-icons/fa";
 import { IoCloseOutline } from "react-icons/io5";
-import {
-  LAST_ORDER_KEY,
-  buildOrderMessage,
-  buildWhatsAppUrl,
-  formatRs,
-  type PlacedOrder,
-} from "@/lib/order";
+import { LAST_ORDER_KEY, formatRs, type PlacedOrder } from "@/lib/order";
 
 const OrderConfirmation = () => {
   const [order, setOrder] = useState<PlacedOrder | null>(null);
@@ -37,7 +31,6 @@ const OrderConfirmation = () => {
 
   const totalItems = order.items.reduce((sum, item) => sum + item.quantity, 0);
   const firstName = order.customer.name.split(" ")[0] || "there";
-  const whatsappUrl = buildWhatsAppUrl(buildOrderMessage(order));
 
   return (
     <div className="fixed inset-x-0 top-0 z-[60] flex justify-center px-4 pt-4">
@@ -54,22 +47,23 @@ const OrderConfirmation = () => {
         <div className="flex items-start gap-3">
           <FaCheckCircle className="text-green text-2xl mt-0.5 shrink-0" />
           <div className="flex-1">
-            <h3 className="text-black text-lg mb-1">Order Confirmed!</h3>
+            <h3 className="text-black text-lg mb-1">Order Saved!</h3>
             <p className="text-sm text-black/70 leading-6 mb-3">
               Thank you {firstName}! Your order{" "}
               <span className="font-semibold text-orange">
                 #{order.orderNumber}
               </span>{" "}
               ({totalItems} {totalItems === 1 ? "item" : "items"} ·{" "}
-              {formatRs(order.totalAmount)}) has been received.{" "}
-              {order.orderType === "delivery"
-                ? "We'll deliver to your address."
-                : "Please pick up from our branch."}
+              {formatRs(order.totalAmount)}) has been saved. To confirm it, tap{" "}
+              <span className="font-semibold">&ldquo;Send Order on WhatsApp&rdquo;</span>{" "}
+              below and press send in WhatsApp. Our team will reply on WhatsApp
+              to confirm your{" "}
+              {order.orderType === "delivery" ? "delivery" : "pickup"} separately.
             </p>
 
             <div className="flex flex-wrap gap-3">
               <a
-                href={whatsappUrl}
+                href={order.whatsappUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-2 bg-green hover:bg-green-hover text-white font-semibold px-5 py-2.5 rounded text-sm"
