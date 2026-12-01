@@ -1,10 +1,15 @@
 const mongoose = require("mongoose");
 
 let isConnected = false;
+let connectionPromise = null;
 
 async function connectDatabase() {
   if (isConnected && mongoose.connection.readyState === 1) {
     return mongoose.connection;
+  }
+
+  if (connectionPromise) {
+    return connectionPromise;
   }
 
   const uri = process.env.MONGODB_URI;
@@ -16,13 +21,18 @@ async function connectDatabase() {
 
   mongoose.set("strictQuery", true);
 
-  await mongoose.connect(uri, {
-    serverSelectionTimeoutMS: 5000,
-  });
+  connectionPromise = mongoose
+    .connect(uri, { serverSelectionTimeoutMS: 5000 })
+    .then(() => {
+      isConnected = true;
+      console.log("Connected to MongoDB:", mongoose.connection.name);
+      return mongoose.connection;
+    })
+    .finally(() => {
+      connectionPromise = null;
+    });
 
-  isConnected = true;
-  console.log("Connected to MongoDB:", mongoose.connection.name);
-  return mongoose.connection;
+  return connectionPromise;
 }
 
 module.exports = { connectDatabase };
