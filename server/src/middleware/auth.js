@@ -7,7 +7,12 @@ const COOKIE_NAME = "chef_station_admin";
 function getJwtSecret() {
   const secret = process.env.JWT_SECRET;
   if (!secret || secret.length < 16) {
-    throw new Error("JWT_SECRET environment variable must be configured (min 16 chars).");
+    const err = new Error(
+      "JWT_SECRET environment variable must be configured (min 16 chars)."
+    );
+    err.category = "missing_env";
+    err.code = "ENV_JWT_SECRET_MISSING";
+    throw err;
   }
   return secret;
 }
@@ -18,7 +23,12 @@ async function verifyAdminCredentials(username, password) {
   const expectedPlain = process.env.ADMIN_PASSWORD;
 
   if (!expectedUser || (!expectedHash && !expectedPlain)) {
-    throw new Error("Admin credentials are not configured in server environment.");
+    const err = new Error(
+      "Admin credentials are not configured in server environment."
+    );
+    err.category = "missing_env";
+    err.code = "ENV_ADMIN_CREDENTIALS_MISSING";
+    throw err;
   }
 
   if (username !== expectedUser) {

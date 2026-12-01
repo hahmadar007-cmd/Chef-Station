@@ -1,11 +1,12 @@
 const express = require("express");
 const Category = require("../models/Category");
 const MenuItem = require("../models/MenuItem");
+const { requireDatabase } = require("../middleware/database");
 
 const router = express.Router();
 
 // GET /api/categories - active food categories
-router.get("/categories", async (_req, res, next) => {
+router.get("/categories", requireDatabase, async (_req, res, next) => {
   try {
     const categories = await Category.find({ isActive: true })
       .sort({ sortOrder: 1, name: 1 })
@@ -17,7 +18,7 @@ router.get("/categories", async (_req, res, next) => {
 });
 
 // GET /api/menu - active categories and available menu items
-router.get("/menu", async (req, res, next) => {
+router.get("/menu", requireDatabase, async (req, res, next) => {
   try {
     const { category } = req.query;
     const itemFilter = { isAvailable: true };

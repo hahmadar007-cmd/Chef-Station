@@ -8,6 +8,7 @@ const {
   buildClickToChatUrl,
   sendCloudNotificationIfConfigured,
 } = require("../services/whatsappService");
+const { requireDatabase } = require("../middleware/database");
 
 const router = express.Router();
 
@@ -73,7 +74,7 @@ router.get("/delivery-zones", (_req, res) => {
 });
 
 // POST /api/orders - creates an order using authoritative DB prices
-router.post("/", async (req, res, next) => {
+router.post("/", requireDatabase, async (req, res, next) => {
   try {
     const parsed = createOrderSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -197,7 +198,7 @@ router.post("/", async (req, res, next) => {
 });
 
 // GET /api/orders/:orderNumber - public order status lookup
-router.get("/:orderNumber", async (req, res, next) => {
+router.get("/:orderNumber", requireDatabase, async (req, res, next) => {
   try {
     const order = await Order.findOne({
       orderNumber: req.params.orderNumber.toUpperCase(),

@@ -10,8 +10,10 @@ const {
   signAdminToken,
   requireAdmin,
 } = require("../middleware/auth");
+const { requireDatabase } = require("../middleware/database");
 
 const router = express.Router();
+router.use(requireDatabase);
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,

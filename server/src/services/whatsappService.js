@@ -2,9 +2,12 @@ function getConfiguredWhatsAppNumber() {
   const raw = process.env.WHATSAPP_BUSINESS_NUMBER || "";
   const digits = raw.replace(/[^\d]/g, "");
   if (!digits) {
-    throw new Error(
+    const err = new Error(
       "WHATSAPP_BUSINESS_NUMBER is not configured in server environment."
     );
+    err.category = "missing_env";
+    err.code = "ENV_WHATSAPP_NUMBER_MISSING";
+    throw err;
   }
   return digits;
 }
