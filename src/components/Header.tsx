@@ -65,6 +65,9 @@ const Header = () => {
               <Link href="/checkout" className="capitalize">
                 Checkout
               </Link>
+              <Link href="/reviews" className="capitalize">
+                Reviews
+              </Link>
             </nav>
           )}
 

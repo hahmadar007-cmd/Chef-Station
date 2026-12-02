@@ -1,4 +1,5 @@
 import { Link } from "react-scroll";
+import NextLink from "next/link";
 
 const links = [
   { path: "home", name: "Home", offset: -50 },
@@ -31,6 +32,9 @@ const Nav = ({
           {link.name}
         </Link>
       ))}
+      <NextLink href="/reviews" className={`${linkStyles}`}>
+        Reviews
+      </NextLink>
     </nav>
   );
 };

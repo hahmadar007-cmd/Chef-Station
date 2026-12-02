@@ -11,6 +11,8 @@ const { initializeDatabase } = require("./middleware/database");
 const menuRoutes = require("./routes/menuRoutes");
 const orderRoutes = require("./routes/orderRoutes");
 const adminRoutes = require("./routes/adminRoutes");
+const reviewRoutes = require("./routes/reviewRoutes");
+const adminReviewRoutes = require("./routes/adminReviewRoutes");
 
 const app = express();
 const PORT = Number(process.env.PORT || 5000);
@@ -160,6 +162,8 @@ app.get("/api/health", async (_req, res) => {
 app.use("/api", menuRoutes);
 app.use("/api/orders", orderRoutes);
 app.use("/api/admin", adminRoutes);
+app.use("/api/reviews", reviewRoutes);
+app.use("/api/admin/reviews", adminReviewRoutes);
 
 app.use((err, req, res, _next) => {
   const status = err.status || 500;

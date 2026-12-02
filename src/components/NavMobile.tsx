@@ -4,7 +4,7 @@ import { usePathname } from "next/navigation";
 import { RiMenu2Line, RiHomeFill } from "react-icons/ri";
 import { IoCloseOutline } from "react-icons/io5";
 import { BiSolidFoodMenu, BiSolidOffer } from "react-icons/bi";
-import { FaUsers, FaEnvelope, FaShoppingBag } from "react-icons/fa";
+import { FaUsers, FaEnvelope, FaShoppingBag, FaStar } from "react-icons/fa";
 import { Link as ScrollLink } from "react-scroll";
 import Image from "next/image";
 import Link from "next/link";
@@ -93,6 +93,17 @@ const NavMobile = ({
                 </Link>
               )
             )}
+
+            <Link
+              className="flex items-center text-white"
+              href="/reviews"
+              onClick={() => setIsOpen(false)}
+            >
+              <div className={`${iconStyles}`}>
+                <FaStar />
+              </div>
+              <div className={`${linkStyles}`}>reviews</div>
+            </Link>
           </div>
 
           <div className="flex flex-col gap-3 w-full max-w-[260px]">

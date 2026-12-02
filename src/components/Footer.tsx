@@ -78,6 +78,9 @@ const Footer = () => {
                     Loaded Cheese Matka Fries & Wings
                   </ScrollLink>
                 </li>
+                <li>
+                  <Link href="/reviews">Customer Reviews</Link>
+                </li>
               </ul>
             </div>
 
