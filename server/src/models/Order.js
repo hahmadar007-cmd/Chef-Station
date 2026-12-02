@@ -60,6 +60,10 @@ const OrderSchema = new mongoose.Schema(
       street: { type: String, default: "", trim: true },
       landmark: { type: String, default: "", trim: true },
       instructions: { type: String, default: "", trim: true },
+      location: {
+        latitude: { type: Number, min: -90, max: 90 },
+        longitude: { type: Number, min: -180, max: 180 },
+      },
     },
     items: {
       type: [OrderItemSchema],

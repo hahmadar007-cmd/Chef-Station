@@ -5,7 +5,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { IoIosArrowRoundBack } from "react-icons/io";
-import { FaMinus, FaPlus, FaTrashAlt } from "react-icons/fa";
+import { FaMapMarkerAlt, FaMinus, FaPlus, FaTrashAlt } from "react-icons/fa";
 import { useCart } from "@/context/CartContext";
 import { DELIVERY_ZONES, RESTAURANT_INFO } from "@/data/menuData";
 import { apiFetch } from "@/lib/api";
@@ -45,10 +45,59 @@ const CheckoutPage = () => {
   const [street, setStreet] = useState("");
   const [landmark, setLandmark] = useState("");
   const [instructions, setInstructions] = useState("");
+  const [location, setLocation] = useState<{
+    latitude: number;
+    longitude: number;
+  } | null>(null);
+  const [locating, setLocating] = useState(false);
+  const [locationError, setLocationError] = useState<string | null>(null);
 
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  const handleDetectLocation = () => {
+    setLocationError(null);
+
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setLocationError(
+        "Location sharing is not supported by this browser. Please enter your address above."
+      );
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (position) => {
+        setLocation({
+          latitude: Number(position.coords.latitude.toFixed(6)),
+          longitude: Number(position.coords.longitude.toFixed(6)),
+        });
+        setLocating(false);
+      },
+      (err) => {
+        if (err.code === err.PERMISSION_DENIED) {
+          setLocationError(
+            "Location permission was denied. You can still place your order using your written address."
+          );
+        } else if (err.code === err.TIMEOUT) {
+          setLocationError(
+            "Location request timed out. Please try again or continue with your written address."
+          );
+        } else {
+          setLocationError(
+            "Could not detect your location. Please enter your written address above."
+          );
+        }
+        setLocating(false);
+      },
+      {
+        enableHighAccuracy: true,
+        timeout: 10000,
+        maximumAge: 60000,
+      }
+    );
+  };
 
   const selectedZone =
     DELIVERY_ZONES.find((z) => z.id === zone) ?? DELIVERY_ZONES[0];
@@ -92,6 +141,7 @@ const CheckoutPage = () => {
             street: orderType === "takeaway" ? "" : street.trim(),
             landmark: landmark.trim(),
             instructions: instructions.trim(),
+            location: orderType === "delivery" ? location : null,
           },
           items: items.map((item) => ({
             slug: item.slug,
@@ -315,6 +365,60 @@ const CheckoutPage = () => {
                       placeholder="e.g. Near Taj Masjid"
                       className="w-full border border-black/15 rounded px-4 py-3 text-sm bg-white text-black focus:outline-none focus:border-orange"
                     />
+                  </div>
+                  <div className="border border-black/10 rounded p-4 bg-body/40">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div>
+                        <span className="block text-xs font-semibold uppercase tracking-wider text-black/70">
+                          Live Location Pin (optional)
+                        </span>
+                        <p className="text-xs text-black/55 mt-0.5">
+                          Attach a Google Maps pin so our rider finds you faster on WhatsApp.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDetectLocation}
+                        disabled={locating}
+                        className="inline-flex items-center gap-2 border border-orange text-orange hover:bg-orange hover:text-white disabled:opacity-60 font-semibold text-xs px-4 py-2.5 rounded transition-colors"
+                      >
+                        <FaMapMarkerAlt className="text-sm" />
+                        {locating
+                          ? "Getting Location…"
+                          : location
+                          ? "Update Location"
+                          : "Share Current Location"}
+                      </button>
+                    </div>
+
+                    {location && (
+                      <div className="mt-3 pt-3 border-t border-black/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                        <span className="text-green font-semibold">
+                          Location attached ({location.latitude}, {location.longitude})
+                        </span>
+                        <div className="flex items-center gap-3">
+                          <a
+                            href={`https://www.google.com/maps?q=${location.latitude},${location.longitude}`}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="text-orange underline font-medium"
+                          >
+                            Preview on Maps
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => setLocation(null)}
+                            className="text-black/50 hover:text-orange font-medium"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
+                    {locationError && (
+                      <p className="text-xs text-orange mt-2">{locationError}</p>
+                    )}
                   </div>
                 </div>
               )}

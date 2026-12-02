@@ -34,6 +34,13 @@ function buildOrderWhatsAppMessage(order) {
       ? "Rs. 0 (Takeaway / Pickup)"
       : `Rs. ${order.deliveryCharge.toLocaleString("en-PK")}`;
 
+  const location = order.deliveryAddress?.location;
+  const hasCoordinates =
+    order.orderType !== "takeaway" &&
+    location &&
+    typeof location.latitude === "number" &&
+    typeof location.longitude === "number";
+
   const addressLines =
     order.orderType === "takeaway"
       ? `Takeaway / Pickup at ${order.branch}`
@@ -41,6 +48,9 @@ function buildOrderWhatsAppMessage(order) {
           order.deliveryAddress.street,
           order.deliveryAddress.landmark
             ? `Landmark: ${order.deliveryAddress.landmark}`
+            : null,
+          hasCoordinates
+            ? `Location Pin: https://www.google.com/maps?q=${location.latitude},${location.longitude}`
             : null,
         ]
           .filter(Boolean)

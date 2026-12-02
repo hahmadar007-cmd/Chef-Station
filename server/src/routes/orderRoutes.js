@@ -12,14 +12,30 @@ const { requireDatabase } = require("../middleware/database");
 
 const router = express.Router();
 
+function parseDeliveryFee(value, fallback) {
+  if (value === undefined || value === null || String(value).trim() === "") {
+    return fallback;
+  }
+  const num = Number(value);
+  return Number.isFinite(num) && num >= 0 ? num : fallback;
+}
+
 function getDeliveryZoneFees() {
   return {
     pickup: 0,
-    near: Number(process.env.DELIVERY_FEE_NEAR ?? 50),
-    standard: Number(process.env.DELIVERY_FEE_STANDARD ?? 100),
-    extended: Number(process.env.DELIVERY_FEE_EXTENDED ?? 150),
+    near: parseDeliveryFee(process.env.DELIVERY_FEE_NEAR, 50),
+    standard: parseDeliveryFee(process.env.DELIVERY_FEE_STANDARD, 100),
+    extended: parseDeliveryFee(process.env.DELIVERY_FEE_EXTENDED, 150),
   };
 }
+
+const locationSchema = z
+  .object({
+    latitude: z.number().finite().min(-90).max(90),
+    longitude: z.number().finite().min(-180).max(180),
+  })
+  .nullable()
+  .optional();
 
 const createOrderSchema = z.object({
   customer: z.object({
@@ -39,6 +55,7 @@ const createOrderSchema = z.object({
       street: z.string().trim().max(300).optional().default(""),
       landmark: z.string().trim().max(150).optional().default(""),
       instructions: z.string().trim().max(400).optional().default(""),
+      location: locationSchema,
     })
     .default({}),
   items: z
@@ -150,6 +167,18 @@ router.post("/", requireDatabase, async (req, res, next) => {
     // Build the WhatsApp message/URL *before* persisting the order. If WhatsApp
     // is misconfigured this fails now, so no order is saved and the customer can
     // safely retry without creating duplicate orders.
+    const rawLocation =
+      payload.orderType === "delivery" ? payload.deliveryAddress.location : null;
+    const resolvedLocation =
+      rawLocation &&
+      typeof rawLocation.latitude === "number" &&
+      typeof rawLocation.longitude === "number"
+        ? {
+            latitude: Number(rawLocation.latitude.toFixed(6)),
+            longitude: Number(rawLocation.longitude.toFixed(6)),
+          }
+        : undefined;
+
     const orderDraft = {
       orderNumber: generateOrderNumber(),
       customer: payload.customer,
@@ -160,6 +189,7 @@ router.post("/", requireDatabase, async (req, res, next) => {
         street: payload.orderType === "takeaway" ? "" : payload.deliveryAddress.street,
         landmark: payload.deliveryAddress.landmark || "",
         instructions: payload.deliveryAddress.instructions || "",
+        ...(resolvedLocation ? { location: resolvedLocation } : {}),
       },
       items: resolvedItems,
       subtotal,
