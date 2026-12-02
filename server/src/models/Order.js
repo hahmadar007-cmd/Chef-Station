@@ -65,6 +65,9 @@ const OrderSchema = new mongoose.Schema(
         longitude: { type: Number, min: -180, max: 180 },
       },
     },
+    // Straight-line distance (km) from the restaurant, recomputed server-side
+    // and validated against the delivery radius. Delivery orders only.
+    deliveryDistanceKm: { type: Number, min: 0 },
     items: {
       type: [OrderItemSchema],
       validate: {

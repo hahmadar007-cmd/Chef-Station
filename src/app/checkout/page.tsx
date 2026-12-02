@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -10,6 +10,13 @@ import { useCart } from "@/context/CartContext";
 import { DELIVERY_ZONES, RESTAURANT_INFO } from "@/data/menuData";
 import { apiFetch } from "@/lib/api";
 import { LAST_ORDER_KEY, formatRs, type PlacedOrder } from "@/lib/order";
+import {
+  haversineDistanceKm,
+  isWithinRadius,
+  formatDistanceKm,
+  outOfRangeMessage,
+  type DeliveryAreaConfig,
+} from "@/lib/geo";
 
 type OrderType = "delivery" | "takeaway";
 
@@ -52,16 +59,41 @@ const CheckoutPage = () => {
   const [locating, setLocating] = useState(false);
   const [locationError, setLocationError] = useState<string | null>(null);
 
+  // Delivery-radius config (restaurant coordinates + radius) fetched from the
+  // backend so the preview matches what the server enforces on submit.
+  const [deliveryArea, setDeliveryArea] = useState<DeliveryAreaConfig | null>(
+    null
+  );
+
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [submitting, setSubmitting] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let active = true;
+    apiFetch<DeliveryAreaConfig>("/api/orders/delivery-zones")
+      .then((data) => {
+        if (active && data?.restaurant) {
+          setDeliveryArea({
+            restaurant: data.restaurant,
+            maxRadiusKm: data.maxRadiusKm,
+          });
+        }
+      })
+      .catch(() => {
+        // The server still enforces the radius on submit; preview is optional.
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const handleDetectLocation = () => {
     setLocationError(null);
 
     if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
       setLocationError(
-        "Location sharing is not supported by this browser. Please enter your address above."
+        "Location sharing isn't supported by this browser, so we can't confirm home delivery to your area. Please allow location access and try again, or switch to Takeaway / Pickup."
       );
       return;
     }
@@ -78,15 +110,15 @@ const CheckoutPage = () => {
       (err) => {
         if (err.code === err.PERMISSION_DENIED) {
           setLocationError(
-            "Location permission was denied. You can still place your order using your written address."
+            "Location permission was denied. Home delivery requires your location — please allow location access and try again, or switch to Takeaway / Pickup."
           );
         } else if (err.code === err.TIMEOUT) {
           setLocationError(
-            "Location request timed out. Please try again or continue with your written address."
+            "Location request timed out. Home delivery requires your location — please try again."
           );
         } else {
           setLocationError(
-            "Could not detect your location. Please enter your written address above."
+            "Could not detect your location. Home delivery requires your location — please try again or switch to Takeaway / Pickup."
           );
         }
         setLocating(false);
@@ -104,13 +136,65 @@ const CheckoutPage = () => {
   const deliveryCharge = orderType === "takeaway" ? 0 : selectedZone.fee;
   const total = subtotal + deliveryCharge;
 
+  // Delivery-radius preview. Mirrors the server's Haversine check so the
+  // customer gets instant feedback; the server re-validates on submit.
+  const maxRadiusKm = deliveryArea?.maxRadiusKm ?? 6.5;
+  const distanceKm =
+    location && deliveryArea
+      ? haversineDistanceKm(deliveryArea.restaurant, location)
+      : null;
+  const withinRadius =
+    distanceKm != null && deliveryArea
+      ? isWithinRadius(distanceKm, deliveryArea.maxRadiusKm)
+      : null;
+  const blockedByRadius = orderType === "delivery" && withinRadius === false;
+
+  // Single, always-visible delivery-availability status. Recomputes on every
+  // render, so it updates instantly when the customer shares, updates or
+  // removes their location (or while a location request is in flight).
+  const deliveryStatus = (() => {
+    if (locating) {
+      return {
+        message: "Checking delivery availability...",
+        className: "border-black/15 bg-body/60 text-black/70",
+      };
+    }
+    if (location) {
+      if (withinRadius === false) {
+        return {
+          message: `Sorry, your location is outside our ${maxRadiusKm} km delivery area. Please choose Takeaway.`,
+          className: "border-orange/40 bg-orange/10 text-orange",
+        };
+      }
+      return {
+        message: "Delivery available! We deliver to your area.",
+        className: "border-green/40 bg-green/10 text-green",
+      };
+    }
+    if (locationError) {
+      return {
+        message: locationError,
+        className: "border-orange/40 bg-orange/10 text-orange",
+      };
+    }
+    return null;
+  })();
+
   const validate = () => {
     const next: Record<string, string> = {};
     if (name.trim().length < 2) next.name = "Please enter your full name.";
     if (phone.trim().length < 7)
       next.phone = "Please enter a valid phone number.";
-    if (orderType === "delivery" && street.trim().length < 5)
-      next.street = "Please enter your complete delivery address.";
+    if (orderType === "delivery") {
+      if (street.trim().length < 5)
+        next.street = "Please enter your complete delivery address.";
+      if (!location) {
+        next.location =
+          "Please share your location so we can confirm we deliver to you.";
+      } else if (withinRadius === false) {
+        next.location = outOfRangeMessage(maxRadiusKm);
+      }
+    }
     setErrors(next);
     return Object.keys(next).length === 0;
   };
@@ -370,10 +454,11 @@ const CheckoutPage = () => {
                     <div className="flex flex-wrap items-center justify-between gap-3">
                       <div>
                         <span className="block text-xs font-semibold uppercase tracking-wider text-black/70">
-                          Live Location Pin (optional)
+                          Delivery Location (GPS) *
                         </span>
                         <p className="text-xs text-black/55 mt-0.5">
-                          Attach a Google Maps pin so our rider finds you faster on WhatsApp.
+                          Share your location so we can confirm you&apos;re
+                          within our {maxRadiusKm} km delivery area.
                         </p>
                       </div>
                       <button
@@ -391,10 +476,20 @@ const CheckoutPage = () => {
                       </button>
                     </div>
 
+                    {deliveryStatus && (
+                      <div
+                        role="status"
+                        aria-live="polite"
+                        className={`mt-3 rounded border px-3 py-2.5 text-xs font-semibold ${deliveryStatus.className}`}
+                      >
+                        {deliveryStatus.message}
+                      </div>
+                    )}
+
                     {location && (
                       <div className="mt-3 pt-3 border-t border-black/10 flex flex-wrap items-center justify-between gap-2 text-xs">
-                        <span className="text-green font-semibold">
-                          Location attached ({location.latitude}, {location.longitude})
+                        <span className="text-black/60">
+                          Using your detected location
                         </span>
                         <div className="flex items-center gap-3">
                           <a
@@ -416,8 +511,14 @@ const CheckoutPage = () => {
                       </div>
                     )}
 
-                    {locationError && (
-                      <p className="text-xs text-orange mt-2">{locationError}</p>
+                    {location && distanceKm != null && (
+                      <p className="text-xs font-semibold text-black mt-2">
+                        Your location is about {formatDistanceKm(distanceKm)}{" "}
+                        from Chef&apos;s Station.
+                      </p>
+                    )}
+                    {errors.location && (
+                      <p className="text-xs text-orange mt-2">{errors.location}</p>
                     )}
                   </div>
                 </div>
@@ -553,7 +654,7 @@ const CheckoutPage = () => {
               <button
                 type="button"
                 onClick={handleConfirm}
-                disabled={submitting}
+                disabled={submitting || blockedByRadius}
                 className="w-full mt-6 bg-orange hover:bg-orange-hover disabled:opacity-60 text-white font-bold py-3.5 rounded transition-colors"
               >
                 {submitting ? "Placing Order…" : "Confirm Order"}

@@ -9,6 +9,12 @@ const {
   sendCloudNotificationIfConfigured,
 } = require("../services/whatsappService");
 const { requireDatabase } = require("../middleware/database");
+const {
+  RESTAURANT_COORDINATES,
+  getMaxDeliveryRadiusKm,
+  isValidCoordinate,
+  checkDeliveryDistance,
+} = require("../config/deliveryArea");
 
 const router = express.Router();
 
@@ -82,6 +88,8 @@ function generateOrderNumber() {
 router.get("/delivery-zones", (_req, res) => {
   const fees = getDeliveryZoneFees();
   res.json({
+    restaurant: RESTAURANT_COORDINATES,
+    maxRadiusKm: getMaxDeliveryRadiusKm(),
     zones: [
       { id: "near", label: "Nearby (G Magnolia Park / Railway Road Area)", fee: fees.near },
       { id: "standard", label: "Gujranwala City", fee: fees.standard },
@@ -110,6 +118,33 @@ router.post("/", requireDatabase, async (req, res, next) => {
       return res.status(400).json({
         error: "Complete delivery address is required for home delivery.",
       });
+    }
+
+    // Server-authoritative delivery-radius enforcement. The browser is never
+    // trusted: the coordinates already stored on the address are revalidated
+    // and the distance is recalculated here from trusted restaurant
+    // coordinates. Takeaway orders are unaffected.
+    let deliveryDistanceKm = null;
+    if (payload.orderType === "delivery") {
+      const customerLocation = payload.deliveryAddress.location;
+      if (!isValidCoordinate(customerLocation)) {
+        return res.status(400).json({
+          error:
+            "A valid delivery location (GPS coordinates) is required for home delivery.",
+        });
+      }
+
+      const { distanceKm, withinRadius, maxRadiusKm } =
+        checkDeliveryDistance(customerLocation);
+      deliveryDistanceKm = Math.round(distanceKm * 100) / 100;
+
+      if (!withinRadius) {
+        return res.status(400).json({
+          error: `Sorry, your location is outside our delivery area. We currently deliver within ${maxRadiusKm} km of Chef Station.`,
+          distanceKm: deliveryDistanceKm,
+          maxRadiusKm,
+        });
+      }
     }
 
     // Load authoritative menu items from MongoDB
@@ -191,6 +226,7 @@ router.post("/", requireDatabase, async (req, res, next) => {
         instructions: payload.deliveryAddress.instructions || "",
         ...(resolvedLocation ? { location: resolvedLocation } : {}),
       },
+      deliveryDistanceKm: deliveryDistanceKm ?? undefined,
       items: resolvedItems,
       subtotal,
       deliveryCharge,
